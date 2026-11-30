@@ -1,0 +1,44 @@
+{
+  "name": "ihadrop",
+  "version": "0.1.0",
+  "description": "Drift-aware file deployment from git to servers over SFTP, FTPS and FTP",
+  "license": "MIT",
+  "author": "Tomasz Krasoń <tomek@ihaveit.pl>",
+  "homepage": "https://github.com/tiacocstoe/ihadrop#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tiacocstoe/ihadrop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tiacocstoe/ihadrop/issues"
+  },
+  "keywords": ["deploy", "sftp", "ftp", "ftps", "git", "drift", "audit"],
+  "type": "module",
+  "bin": {
+    "ihadrop": "bin/ihadrop.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "README.pl.md",
+    ".ihadrop.example.json"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/unit/**/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"test/integration/**/*.test.js\"",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "basic-ftp": "6.2.6",
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "globals": "17.14.0"
+  }
+}

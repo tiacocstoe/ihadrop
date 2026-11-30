@@ -1,0 +1,31 @@
+{
+  "project": "example-shop",
+  "localRoot": ".",
+  "exclude": ["var/**", "*.log"],
+  "auditExclude": ["/img", "/upload", "/download", "/var", "/cache"],
+  "environments": {
+    "stage": {
+      "host": "stage.example.com",
+      "port": 22,
+      "webroot": "/var/www/example",
+      "branch": "stage",
+      "url": "https://stage.example.com"
+    },
+    "prod": {
+      "host": "example.com",
+      "webroot": "/var/www/example",
+      "branch": "main",
+      "confirmWord": "prod",
+      "url": "https://example.com",
+      "php": "/usr/local/php81/bin/php"
+    },
+    "shared": {
+      "protocol": "ftps",
+      "host": "ftp.example.com",
+      "webroot": "/public_html",
+      "branch": "main",
+      "connections": 3,
+      "url": "https://shared.example.com"
+    }
+  }
+}
