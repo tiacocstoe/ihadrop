@@ -65,7 +65,7 @@ function itemSummary(i) {
   return {
     path: i.path,
     category: i.category,
-    ...(i.drift ? { drift: i.drift.reason, ...(i.drift.eolOnly ? { eolOnly: true } : {}) } : {}),
+    ...(i.drift ? { drift: i.drift.reason, ...(i.drift.eolOnly ? { eolOnly: true, ...(i.drift.eolSide ? { eolSide: i.drift.eolSide } : {}) } : {}) } : {}),
   };
 }
 
@@ -173,7 +173,7 @@ export function endEvent(result) {
     ...(result.reason ? { reason: result.reason } : {}),
     ...(result.backupId ? { backupId: result.backupId } : {}),
     ...(result.range ? { range: { base: result.range.base, head: result.range.head } } : {}),
-    applied: (apply?.applied ?? []).map((a) => ({ op: a.op, path: a.item.path })),
+    applied: (apply?.applied ?? []).map((a) => ({ op: a.op, path: a.item.path, ...(a.decision === 'eol-only' ? { eolOnly: true } : {}) })),
     errors: (apply?.errors ?? []).map((e) => ({
       path: e.path, code: e.code, detail: e.detail, mutationAttempted: e.mutationAttempted ?? null, ...(e.tmp ? { tmp: e.tmp } : {}),
     })),

@@ -38,6 +38,28 @@ const run = (items, script, extra = {}) => {
 
 const methods = (ui) => ui.calls.map(([m]) => m);
 
+test('eol-only drift is taken to the target without a question, counted in the plan', async () => {
+  const eol = (path, side, extra = {}) => item(path, 'drift', { drift: { reason: 'content', eolOnly: true, eolSide: side }, ...extra });
+  const items = [eol('a.php', 'before'), eol('b.php', 'target'), drift('c.php'), eol('gone.php', 'before', { target: null })];
+  const { result, ui } = await run(items, { drift: { 'c.php': 'overwrite' }, confirmDeletes: true, word: WORD });
+  assert.equal(result.status, 'confirmed');
+  assert.deepEqual(ui.calls.filter(([m]) => m === 'resolveDrift').map(([, i]) => i.path), ['c.php']);
+  assert.deepEqual(result.actions.map((a) => [a.item.path, a.op, a.decision]), [
+    ['a.php', 'write', 'eol-only'], ['b.php', 'write', 'eol-only'], ['c.php', 'write', 'overwrite'], ['gone.php', 'delete', 'eol-only'],
+  ]);
+  // a deletion is still confirmed as a group
+  assert.deepEqual(ui.calls.find(([m]) => m === 'confirmDeletes')[1], ['gone.php']);
+  const plan = ui.calls.find(([m]) => m === 'askConfirmWord')[1].plan;
+  assert.deepEqual(plan, { write: 3, delete: 1, skip: 0, eol: 3 });
+});
+
+test('eol-only drift still needs the confirm word', async () => {
+  const items = [item('a.php', 'drift', { drift: { reason: 'content', eolOnly: true, eolSide: 'before' } })];
+  const { result } = await run(items, { word: 'nope' });
+  assert.equal(result.status, 'aborted');
+  assert.equal(result.reason, 'word-mismatch');
+});
+
 test('plain categories become actions without drift questions', async () => {
   const items = [item('a.txt', 'upload'), item('b.txt', 'new'), item('c.txt', 'delete', { target: null })];
   const { result, ui } = await run(items, { confirmDeletes: true, word: WORD });

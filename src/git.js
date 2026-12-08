@@ -336,9 +336,10 @@ export function createGit(cwd) {
 
     /**
      * Unified diff of two buffers (null = empty side, labelled /dev/null).
+     * `ignoreCrAtEol`: a CR at the end of a line is not a difference.
      * @returns {Promise<string>} empty string when identical
      */
-    async diffNoIndex(a, b, { labelA, labelB }) {
+    async diffNoIndex(a, b, { labelA, labelB, ignoreCrAtEol = false }) {
       const dir = await mkdtemp(path.join(tmpdir(), 'ihadrop-diff-'));
       try {
         await writeFile(path.join(dir, 'a'), a ?? Buffer.alloc(0));
@@ -346,7 +347,8 @@ export function createGit(cwd) {
         const tmpGit = createGit(dir);
         const raw = await tmpGit.run(
           // the user's external diff drivers and textconv filters never run here
-          [...NEUTRAL_CONFIG_ARGS, 'diff', '--no-index', '--no-color', '--no-prefix', '--no-ext-diff', '--no-textconv', '--', 'a', 'b'],
+          [...NEUTRAL_CONFIG_ARGS, 'diff', '--no-index', '--no-color', '--no-prefix', '--no-ext-diff', '--no-textconv',
+            ...(ignoreCrAtEol ? ['--ignore-cr-at-eol'] : []), '--', 'a', 'b'],
           { okCodes: [0, 1], env: NEUTRAL_CONFIG_ENV },
         );
         const nameA = a === null ? '/dev/null' : labelA;

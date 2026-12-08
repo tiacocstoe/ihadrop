@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderCheck, renderResult, renderError, renderBackups } from '../../src/cli/render.js';
+import { confirmLines, renderCheck, renderResult, renderError, renderBackups } from '../../src/cli/render.js';
 import { createT } from '../../src/i18n/index.js';
 import { IhadropError } from '../../src/errors.js';
 
@@ -14,7 +14,45 @@ function baseResult(extra = {}) {
   };
 }
 
-test('renderCheck shows counts, lists per category, drift reason and eol hint', () => {
+test('renderCheck lists drift with only line endings apart, as overwritten without a question', () => {
+  const text = renderCheck({
+    range: { base: 'a'.repeat(40), head: 'b'.repeat(40) },
+    items: [
+      item('crlf.php', 'drift', { drift: { reason: 'content', eolOnly: true, eolSide: 'before' } }),
+      item('gone.php', 'drift', { drift: { reason: 'missing', eolOnly: false } }),
+    ],
+    outside: [],
+    excluded: [],
+    skipped: [],
+  }, t);
+  assert.ok(text.includes(`${t('category.drift')}: 1`), 'only the asked drift counts as drift');
+  assert.ok(text.includes(`${t('report.eol-auto.label')}: 1`));
+  const eolSection = text.split(t('report.eol-auto', { count: 1 }))[1];
+  assert.ok(eolSection, 'eol section present');
+  assert.ok(eolSection.split('\n')[1].includes('crlf.php'));
+  assert.equal(text.split(t('report.drift.eol-hint')).length - 1, 0, 'no eol-only file in the drift list');
+});
+
+test('confirmLines says how many files are overwritten without a question', () => {
+  const lines = confirmLines({ plan: { write: 3, delete: 0, skip: 0, eol: 2 } }, t);
+  assert.ok(lines.join('\n').includes(t('prompt.plan.eol', { count: 2 })));
+  const none = confirmLines({ plan: { write: 3, delete: 0, skip: 0 } }, t);
+  assert.ok(!none.join('\n').includes(t('prompt.plan.eol', { count: 0 })));
+});
+
+test('renderResult counts files overwritten because only line endings differed', () => {
+  const action = (path, decision) => ({ op: 'write', decision, item: { path } });
+  const result = {
+    status: 'done', items: [], declined: [], reminders: [], actions: [],
+    apply: { applied: [action('a.php', 'eol-only'), action('b.php', 'auto'), action('c.php', 'eol-only')], errors: [], skipped: [], leftovers: [], notAttempted: [] },
+    verify: { ok: true, results: [] },
+  };
+  assert.ok(renderResult(result, t).includes(t('report.eol-applied', { count: 2 })));
+  result.apply.applied = [action('b.php', 'auto')];
+  assert.ok(!renderResult(result, t).includes(t('report.eol-applied', { count: 0 })));
+});
+
+test('renderCheck shows counts, lists per category and drift reason', () => {
   const text = renderCheck({
     range: { base: 'a'.repeat(40), head: 'b'.repeat(40) },
     items: [
@@ -23,6 +61,7 @@ test('renderCheck shows counts, lists per category, drift reason and eol hint', 
       item('done.php', 'uploaded'),
       item('crlf.php', 'drift', { drift: { reason: 'content', eolOnly: true } }),
       item('gone.php', 'drift', { drift: { reason: 'missing', eolOnly: false } }),
+      item('edited.php', 'drift', { drift: { reason: 'content', eolOnly: false } }),
     ],
     outside: ['docs/readme.md'],
     excluded: ['config/settings.inc.php'],
@@ -30,13 +69,13 @@ test('renderCheck shows counts, lists per category, drift reason and eol hint', 
   }, t);
   assert.ok(text.includes('aaaaaaa'));
   assert.ok(text.includes(`${t('category.upload')}: 1`));
+  // crlf.php (only line endings) is overwritten without a question: not counted as drift
   assert.ok(text.includes(`${t('category.drift')}: 2`));
   for (const p of ['up.php', 'new.php', 'done.php', 'crlf.php', 'gone.php', 'docs/readme.md', 'config/settings.inc.php', 'link']) {
     assert.ok(text.includes(p), p);
   }
   assert.ok(text.includes(t('drift.content')));
   assert.ok(text.includes(t('drift.missing')));
-  assert.equal(text.split(t('report.drift.eol-hint')).length - 1, 1, 'eol hint only for eolOnly');
   assert.ok(text.includes(t('report.outside', { count: 1 })));
   assert.ok(text.includes(t('report.excluded', { count: 1 })));
   assert.ok(text.includes(t('report.skipped', { count: 1 })));

@@ -421,6 +421,37 @@ test('drift is shown and overwritten only after ui says overwrite', () =>
     assert.equal(await readFile(path.join(backup.dir, entry.backupFile), 'utf8'), 'hotfix\n');
   }));
 
+test('drift with only line endings is overwritten without a question, backed up, counted in the report', () =>
+  withEnv(async ({ repo, dataDir }) => {
+    const c1 = await repo.commit({ 'a.txt': 'a1\nx\n', 'b.txt': 'b1\n' }, 'one');
+    const c2 = await repo.commit({ 'a.txt': 'a2\nx\n', 'b.txt': 'b2\n' }, 'two');
+    await repo.push('main');
+    // a.txt: the base with CRLF (no question); b.txt: other content with CRLF (asked)
+    const t = createMemoryTransport({ files: { [at('a.txt')]: 'a1\r\nx\r\n', [at('b.txt')]: 'hotfix\r\n' } });
+    const spy = spyConnect(t);
+    let diffs;
+    const ui = createScriptedUi({
+      drift: { 'b.txt': 'overwrite' },
+      word: 'stage',
+      onResolveDrift: async (item, ctx) => {
+        diffs = await ctx.diff();
+      },
+    });
+    const r = await deploy({ repo, dataDir, spy, ui, rangeArg: `${c1}..${c2}` });
+    assert.equal(r.status, 'done');
+    assert.deepEqual(ui.calls.filter(([n]) => n === 'resolveDrift').map(([, i]) => i.path), ['b.txt']);
+    assert.equal(diffs.eolAlso, true);
+    assert.match(diffs.vsTarget, /^\+b2$/m);
+    assert.equal(ui.calls.find(([n]) => n === 'askConfirmWord')[1].plan.eol, 1);
+    assert.equal(t.files.get(at('a.txt')).toString(), 'a2\nx\n');
+
+    const backup = await loadBackup({ dataDir, project: 'shop', ref: r.backupId });
+    const a = backup.manifest.items.find((i) => i.path === 'a.txt');
+    assert.equal(a.decision, 'eol-only');
+    assert.equal(await readFile(path.join(backup.dir, a.backupFile), 'utf8'), 'a1\r\nx\r\n');
+    assert.ok(renderResult(r, createT('en')).includes(createT('en')('report.eol-applied', { count: 1 })));
+  }));
+
 test('wrong confirm word: nothing written, no backup created', () =>
   withEnv(async ({ repo, dataDir }) => {
     const c1 = await repo.commit({ 'a.txt': 'a1\n', 'd.txt': 'd\n' }, 'one');

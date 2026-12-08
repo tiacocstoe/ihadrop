@@ -193,7 +193,9 @@ Domyślny zakres wymaga, by `HEAD` był merge commitem wypchniętym do `origin/<
 
 ### Rozjazdy
 
-Dla każdego rozjazdu wybierasz: `d` diff (serwer vs wersja bazowa, serwer vs docelowa), `o` overwrite (nadpisz), `s` skip (pomiń), `q` quit (przerwij całość, także `Esc`). Klawisze są takie same w każdym języku interfejsu (tłumaczone są tylko opisy). Nie ma odpowiedzi domyślnej. Pominięte pliki zostają nietknięte i trafiają do raportu.
+Dla każdego rozjazdu wybierasz: `d` diff (serwer vs wersja bazowa, serwer vs docelowa), `o` overwrite (nadpisz), `s` skip (pomiń), `q` quit (przerwij całość, także `Esc`). Klawisze są takie same w każdym języku interfejsu (tłumaczone są tylko opisy). Nie ma odpowiedzi domyślnej. Pominięte pliki zostają nietknięte i trafiają do raportu. Diffy pomijają CR na końcu linii; gdy różnią się też końce linii, mówi o tym linia nad diffami.
+
+Plik tekstowy, który od wersji bazowej albo docelowej różni się tylko końcami linii (CRLF a LF, porównanie po zamianie CRLF na LF po obu stronach, jak w audycie), nie jest pytaniem: dostaje wersję docelową, z kopią jak każde nadpisanie (plik usunięty w gicie trafia do usunięć do potwierdzenia). Sprawdzenie pokazuje takie pliki osobną listą, plan nad słowem potwierdzenia podaje ich liczbę, a raport kończy się linią "Nadpisano plików różniących się tylko końcami linii: N". Plik jest tekstowy, gdy w pierwszych 8000 bajtach nie ma bajtu NUL (reguła gita).
 
 Kody wyjścia: 0 gotowe lub nic do zrobienia, 1 błąd lub nieudany przebieg, 2 błąd użycia, 3 przerwano.
 

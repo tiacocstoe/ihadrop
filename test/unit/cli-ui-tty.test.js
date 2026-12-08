@@ -134,6 +134,18 @@ test('resolveDrift d prints both diffs and asks again', async () => {
   assert.ok(term.text.includes(t('prompt.diff.vs-target')));
 });
 
+test('resolveDrift d says when line endings differ as well', async () => {
+  const term = fakeTerminal(['d\r', 'd\r', 's\r']);
+  let eolAlso = true;
+  const diff = async () => {
+    const r = { vsBefore: '-a\n+b\n', vsTarget: '-a\n+c\n', eolAlso };
+    eolAlso = false;
+    return r;
+  };
+  await ui(term).resolveDrift(driftItem, { options: ALL, diff });
+  assert.equal(term.text.split(t('prompt.diff.eol-also')).length - 1, 1);
+});
+
 test('a long diff is cut at diffMaxLines and says so', async () => {
   const term = fakeTerminal(['d\r', 's\r']);
   const body = Array.from({ length: 10 }, (_, i) => `+line-${i}`).join('\n');

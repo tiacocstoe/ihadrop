@@ -8,20 +8,33 @@ import { mapLimit } from './pool.js';
 // reads, so running it in parallel changes its speed, not its result.
 export const CHECK_CONCURRENCY = 8;
 
-function normalizeEol(buf) {
+export function normalizeEol(buf) {
   return Buffer.from(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
 }
 
+// git's own text heuristic: a NUL byte in the first 8000 bytes means binary.
+const TEXT_PROBE = 8000;
+export function isText(buf) {
+  return !buf.subarray(0, TEXT_PROBE).includes(0);
+}
+
 /**
- * True when the server content equals the before or target side once CRLF is
- * turned into LF. Only sides that can be loaded (non-null loader) take part;
- * a rollback change has `before` set but no `loadBefore`, so it is not compared.
+ * Which side the server content equals once CRLF is turned into LF on both
+ * sides (as the audit compares): 'target' first (the server already has the
+ * target's lines), then 'before'; null when neither, or when the server or
+ * that side is not text. Only sides that can be loaded (non-null loader) take
+ * part; a rollback change has `before` set but no `loadBefore`, so it is not compared.
+ * @returns {Promise<'target'|'before'|null>}
  */
-function isEolOnly(change, content, algo) {
+async function eolOnlySide(change, content, algo) {
+  if (!isText(content)) return null;
   const normalized = gitBlobId(normalizeEol(content), algo);
-  const beforeComparable = change.before !== null && change.loadBefore !== null && change.loadBefore !== undefined;
-  const targetComparable = change.target !== null && change.loadTarget !== null && change.loadTarget !== undefined;
-  return (beforeComparable && normalized === change.before) || (targetComparable && normalized === change.target);
+  for (const [side, oid, load] of [['target', change.target, change.loadTarget], ['before', change.before, change.loadBefore]]) {
+    if (oid === null || typeof load !== 'function') continue;
+    const blob = await load();
+    if (blob !== null && isText(blob) && gitBlobId(normalizeEol(blob), algo) === normalized) return side;
+  }
+  return null;
 }
 
 /**
@@ -58,9 +71,13 @@ export async function check({ changes, transport, webroot, algo, signal, onProgr
     } else {
       item.category = classify({ before: change.before, target: change.target, server: server?.oid ?? null });
       if (item.category === 'drift') {
-        item.drift = server === null
-          ? { reason: 'missing', eolOnly: false }
-          : { reason: 'content', eolOnly: isEolOnly(change, server.content, algo) };
+        if (server === null) {
+          item.drift = { reason: 'missing', eolOnly: false };
+        } else {
+          const side = await eolOnlySide(change, server.content, algo);
+          // eolSide: the side the file is taken back to without a question (see decide)
+          item.drift = side === null ? { reason: 'content', eolOnly: false } : { reason: 'content', eolOnly: true, eolSide: side };
+        }
       }
     }
     // Nothing will be done to a file that is already in its target state:

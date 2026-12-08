@@ -5,6 +5,7 @@ import { IhadropError } from '../errors.js';
 import { createGit } from '../git.js';
 import { connectOrAbort, executePlan, splitServerPaths } from './execute.js';
 import { isSafeRelPath } from './backup.js';
+import { driftDiffResult, sideDiff } from './drift-diff.js';
 
 // diffNoIndex only needs the `git` binary and works in its own temp dir; the
 // cwd of this instance is irrelevant, so rollback needs no repository.
@@ -104,10 +105,7 @@ function algoOf(manifest, backupDir) {
 /** Diff of the server content against the backup copy; there is no "base" side. */
 async function rollbackDiff(item) {
   const server = item.server ? item.server.content : null;
-  const vsTarget = item.loadTarget
-    ? await diffGit.diffNoIndex(server, await item.loadTarget(), { labelA: 'server', labelB: 'target' })
-    : null;
-  return { vsBefore: null, vsTarget };
+  return driftDiffResult(null, await sideDiff(diffGit, server, item.loadTarget, 'target'));
 }
 
 /**

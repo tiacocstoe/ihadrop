@@ -309,11 +309,13 @@ export function createTtyUi({
       line(t('prompt.diff.failed', { detail: errorDetail(err) }));
       return;
     }
-    const { vsBefore = null, vsTarget = null } = result ?? {};
+    const { vsBefore = null, vsTarget = null, eolAlso = false } = result ?? {};
     if (vsBefore === null && vsTarget === null) {
       line(t('prompt.diff.unavailable'));
       return;
     }
+    // The diffs ignore a CR at the end of a line; say when that hides something.
+    if (eolAlso === true) line(paint('yellow', t('prompt.diff.eol-also')));
     for (const [label, text] of [['prompt.diff.vs-before', vsBefore], ['prompt.diff.vs-target', vsTarget]]) {
       line(paint('bold', t(label)));
       if (text === null) line(t('prompt.diff.side-missing'));

@@ -3,18 +3,16 @@ import { buildChanges } from './changes.js';
 import { connectOrAbort, executePlan, splitServerPaths } from './execute.js';
 import { computeReminders } from './reminders.js';
 import { lastDeployedHead, readDeployLog } from './backup.js';
+import { driftDiffResult, sideDiff } from './drift-diff.js';
 
 /** Diff of the server content against the base and target sides, for the drift prompt. */
 function diffMaker(git) {
   return async (item) => {
     const server = item.server ? item.server.content : null;
-    const side = async (load, labelB) => (load
-      ? git.diffNoIndex(server, await load(), { labelA: 'server', labelB })
-      : null);
-    return {
-      vsBefore: await side(item.loadBefore, 'base'),
-      vsTarget: await side(item.loadTarget, 'target'),
-    };
+    return driftDiffResult(
+      await sideDiff(git, server, item.loadBefore, 'base'),
+      await sideDiff(git, server, item.loadTarget, 'target'),
+    );
   };
 }
 

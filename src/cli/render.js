@@ -26,6 +26,9 @@ function section(lines, header, entries) {
 
 const done = (lines) => `${lines.join('\n')}\n`;
 
+/** Drift that decide takes to the target without a question (only line endings differ). */
+const isEolAuto = (i) => i.category === 'drift' && i.drift?.reason === 'content' && i.drift.eolOnly === true;
+
 /**
  * Server check summary: counts, files per category, drift with reason (and a
  * line-ending hint), then outside/excluded/skipped sections.
@@ -63,13 +66,19 @@ export function renderCheck(data, rawT, { color = false } = {}) {
     // Labels are trusted templates and the counts are numbers: they are
     // translated first and painted after, then put into the summary template
     // unescaped (safeT would turn the colour codes into visible garbage).
+    // Drift where only line endings differ is taken to the target without a
+    // question (decide): counted and listed apart from the drift that asks.
+    const eolAuto = items.filter(isEolAuto);
+    const asked = items.filter((i) => !isEolAuto(i));
     const counts = CATEGORIES
-      .map((c) => [c, items.filter((i) => i.category === c).length])
+      .map((c) => [c, asked.filter((i) => i.category === c).length])
       .filter(([, n]) => n > 0)
       .map(([c, n]) => (c === 'drift' ? paint(['bold', 'red'], `${label(c)}: ${n}`) : `${label(c)}: ${n}`));
+    if (eolAuto.length > 0) counts.push(`${t('report.eol-auto.label')}: ${eolAuto.length}`);
     lines.push(rawT('report.summary', { counts: counts.join(', ') }));
+    section(lines, paint('yellow', t('report.eol-auto', { count: eolAuto.length })), eolAuto.map((i) => visibleLine(i.path)));
     for (const category of CATEGORIES) {
-      const inCategory = items.filter((i) => i.category === category);
+      const inCategory = asked.filter((i) => i.category === category);
       if (inCategory.length === 0) continue;
       const header = `${label(category)} (${inCategory.length}):`;
       if (category !== 'drift') {
@@ -151,6 +160,7 @@ export function confirmLines({ plan, target }, rawT) {
   const lines = [];
   if (target) lines.push(targetLine(target, t));
   let planLine = t('prompt.plan', plan);
+  if ((plan.eol ?? 0) > 0) planLine += ` ${t('prompt.plan.eol', { count: plan.eol })}`;
   if ((plan.unrestorable ?? 0) > 0) planLine += ` ${t('prompt.plan.unrestorable', { count: plan.unrestorable })}`;
   lines.push(planLine);
   return lines;
@@ -238,6 +248,8 @@ export function renderResult(result, rawT, { envName, url, color = false } = {})
   const apply = result.apply;
 
   if (apply) {
+    const eolApplied = apply.applied.filter((a) => a.decision === 'eol-only').length;
+    if (eolApplied > 0) lines.push(t('report.eol-applied', { count: eolApplied }));
     if (result.status !== 'done') {
       lines.push(t('report.applied', {
         write: apply.applied.filter((a) => a.op === 'write').length,
@@ -395,7 +407,7 @@ export function renderRunLog(events, rawT, { id } = {}) {
           lines.push(`                     ${t('report.gap', { last: short(e.gap.lastHead), base: short(e.gap.base), count: Number(e.gap.commits) || 0 })}`);
         }
         for (const i of items) {
-          const reason = i.drift ? ` - ${tData(t, `drift.${i.drift}`, {}, i.drift)}${i.eolOnly ? ` (${t('report.drift.eol-hint')})` : ''}` : '';
+          const reason = i.drift ? ` - ${tData(t, `drift.${i.drift}`, {}, i.drift)}${i.eolOnly ? ` (${t('report.drift.eol-hint')}${i.eolSide ? `, ${t('log.eol-auto')}` : ''})` : ''}` : '';
           lines.push(`                     ${label(i.category, rollback)}: ${visibleLine(i.path)}${reason}`);
         }
         const outside = strings(e.outside).length;
@@ -438,9 +450,12 @@ export function renderRunLog(events, rawT, { id } = {}) {
         line(e, t(`log.end.${['done', 'nothing', 'aborted', 'failed'].includes(e.status) ? e.status : 'failed'}`,
           { reason: e.reason ? ` (${String(e.reason)})` : '' }));
         const applied = withPath(e.applied);
+        const eolApplied = applied.filter((a) => a.eolOnly === true).length;
+        if (eolApplied > 0) lines.push(`                     ${t('report.eol-applied', { count: eolApplied })}`);
         // After a clean run every listed file was changed; "possibly" only fits a failed or stopped one.
         sub(t(e.status === 'done' ? 'log.changed.done' : 'report.changed', { count: applied.length }),
-          applied.map((a) => t(a.op === 'delete' ? 'report.changed.delete' : 'report.changed.write', { path: a.path })));
+          applied.map((a) => t(a.op === 'delete' ? 'report.changed.delete' : 'report.changed.write', { path: a.path })
+            + (a.eolOnly === true ? ` (${t('report.drift.eol-hint')})` : '')));
         const errors = withPath(e.errors);
         sub(t('report.errors', { count: errors.length }), errors.map((x) => t('report.error.raw', {
           path: String(x.path), code: String(x.code), detail: String(x.detail),

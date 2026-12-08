@@ -21,6 +21,11 @@ export async function decide({ items, ui, confirmWord, signal, makeDiff, target,
       slots.push({ item, op: 'write', decision: 'auto' });
     } else if (item.category === 'delete') {
       slots.push({ item, op: 'delete', decision: 'auto' });
+    } else if (item.category === 'drift' && item.drift?.reason === 'content' && item.drift.eolOnly === true) {
+      // Only line endings differ from the base or the target (text files):
+      // taken to the target without a question, backed up and logged like
+      // any overwrite, counted in the plan. The confirm word still gates it.
+      slots.push({ item, op: item.target === null ? 'delete' : 'write', decision: 'eol-only' });
     } else if (item.category === 'drift') {
       slots.push({ item, drift: true });
     }
@@ -74,10 +79,13 @@ export async function decide({ items, ui, confirmWord, signal, makeDiff, target,
   }
 
   if (signal?.aborted) return aborted('signal');
+  const eolCount = finalActions.filter((a) => a.decision === 'eol-only').length;
   const plan = {
     write: finalActions.filter((a) => a.op === 'write').length,
     delete: finalActions.filter((a) => a.op === 'delete').length,
     skip: skippedDrift + declinedDeletes,
+    // files taken to the target without a question because only line endings differed
+    ...(eolCount > 0 ? { eol: eolCount } : {}),
     // a rollback that cannot restore everything says so at the confirm word
     ...(unrestorable > 0 ? { unrestorable } : {}),
   };

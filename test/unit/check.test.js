@@ -81,6 +81,36 @@ test('CRLF-only difference sets eolOnly', async () => {
   assert.equal(items[2].drift.eolOnly, false);
 });
 
+test('eolSide says which side matches modulo EOL, target first; CRLF in the repo counts too', async () => {
+  const t = createMemoryTransport({
+    files: {
+      [`${WEBROOT}/base.txt`]: 'a\r\nb\r\n',
+      [`${WEBROOT}/target.txt`]: 'c\r\nd\r\n',
+      [`${WEBROOT}/both.txt`]: 'a\r\nb\n',
+      // the repo keeps CRLF, the server has LF: both sides are normalized (as in the audit)
+      [`${WEBROOT}/repo-crlf.txt`]: 'x\ny\n',
+      [`${WEBROOT}/deleted.txt`]: 'g\r\n',
+    },
+  });
+  const items = await run([
+    change('base.txt', 'a\nb\n', 'a2\nb\n'),
+    change('target.txt', 'a\nb\n', 'c\nd\n'),
+    // the commit only changed line endings: the server matches both sides, target wins
+    change('both.txt', 'a\nb\n', 'a\r\nb\r\n'),
+    change('repo-crlf.txt', 'x\r\ny\r\n', 'z\r\n'),
+    change('deleted.txt', 'g\n', null),
+  ], t);
+  assert.deepEqual(items.map((i) => i.drift?.eolSide ?? null), ['before', 'target', 'target', 'before', 'before']);
+});
+
+test('binary files are never eol-only (NUL in the first 8000 bytes)', async () => {
+  const bin = (s) => Buffer.concat([Buffer.from([0]), Buffer.from(s)]);
+  const t = createMemoryTransport({ files: { [`${WEBROOT}/img.bin`]: bin('a\r\nb\r\n') } });
+  const [item] = await run([change('img.bin', bin('a\nb\n'), bin('q\n'))], t);
+  assert.equal(item.category, 'drift');
+  assert.deepEqual(item.drift, { reason: 'content', eolOnly: false });
+});
+
 test('eolOnly only compares sides with a loader (rollback shape)', async () => {
   const t = createMemoryTransport({ files: { [`${WEBROOT}/r.txt`]: 'a\r\nb\r\n' } });
   const c = change('r.txt', 'a\nb\n', 'q\n');

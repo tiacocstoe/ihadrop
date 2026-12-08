@@ -193,7 +193,9 @@ The default range needs `HEAD` to be a merge commit pushed to `origin/<branch>`,
 
 ### Drift
 
-For each drift file you choose: `d` diff (server vs base, server vs target), `o` overwrite, `s` skip, `q` quit (abort everything, also `Esc`). The keys are the same in every interface language (only the labels are translated). There is no default answer. Skipped files are left alone and reported.
+For each drift file you choose: `d` diff (server vs base, server vs target), `o` overwrite, `s` skip, `q` quit (abort everything, also `Esc`). The keys are the same in every interface language (only the labels are translated). There is no default answer. Skipped files are left alone and reported. The diffs ignore a CR at the end of a line; when the line endings differ as well, a line above the diffs says so.
+
+A text file that differs from the base or the target version only in line endings (CRLF vs LF, compared after turning CRLF into LF on both sides, as the audit does) is not asked about: it gets the target version, backed up like any overwrite (a file deleted in git joins the deletions to confirm). The check lists these files apart, the plan above the confirm word gives their number and the report ends with "Overwritten N file(s) that differed only in line endings". A file is text when its first 8000 bytes have no NUL byte (git's rule).
 
 Exit codes: 0 done or nothing to do, 1 error or failed run, 2 usage error, 3 aborted.
 
