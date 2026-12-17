@@ -191,6 +191,13 @@ export function quoteArgv(argv) {
   return argv.map((a) => `'${String(a).replaceAll("'", "'\\''")}'`).join(' ');
 }
 
+// Files the engine may read at a time. Reading one file takes several round
+// trips (lstat, open, fstat, read, close), so on a real link the time goes
+// into waiting: 32 was about 4 times faster than 8 (3000 files, 30-60 ms round
+// trip). More would be faster still, but every file is an open handle on the
+// server and its content in memory here.
+const READ_CONCURRENCY = 32;
+
 /**
  * Transport over an ssh2 SFTP session. Exported for unit tests with a fake
  * `sftp`; the engine gets it through connectSftp.
@@ -265,6 +272,7 @@ export function wrapSftp(client, sftp, state) {
   });
 
   return {
+    readConcurrency: READ_CONCURRENCY,
     async stat(p) {
       return shape(await rawStat(p));
     },

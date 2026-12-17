@@ -350,7 +350,7 @@ The first Ctrl+C (or `Esc` at a question) aborts the run cleanly: nothing more c
 
 - `IHADROP_DEBUG=1 ihadrop ...` prints the stack trace of an unexpected error.
 - `privateKey` must be an absolute path or start with `~/`. On Windows the OpenSSH agent (`\\.\pipe\openssh-ssh-agent`, or `SSH_AUTH_SOCK` when set) is tried first, then Pageant; this is not tested on Windows yet.
-- Up to 4 files are uploaded at a time (the check and the verification read 8 at a time). Questions to you, progress lines and the backup journal stay one at a time, and a file inside a path that another file in the run also touches (`x` and `x/y`) waits for it.
+- Up to 4 files are uploaded at a time (the check and the verification read 32 at a time over SFTP; over FTP up to 8, and never more than there are `connections`). Questions to you, progress lines and the backup journal stay one at a time, and a file inside a path that another file in the run also touches (`x` and `x/y`) waits for it.
 - A file is replaced through a temp file in the same directory, so the SFTP user needs write permission on the directory, not only on the file.
 - Rollback refuses when the environment's host differs from the one in the backup. If the host was renamed (same server), set the old `host` for that environment in the private file for the rollback.
 - A drift diff longer than 400 lines per side is cut on screen.

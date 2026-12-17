@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { check } from '../../src/engine/check.js';
-import { createMemoryTransport } from '../helpers/memory-transport.js';
+import { createMemoryTransport, trackReads } from '../helpers/memory-transport.js';
 import { gitBlobId } from '../../src/hash.js';
 
 const ALGO = 'sha1';
@@ -200,6 +200,18 @@ test('binary content compares byte-exact', async () => {
   assert.equal(b.category, 'drift');
   assert.equal(b.drift.eolOnly, false);
 });
+
+for (const [readConcurrency, expected] of [[undefined, 8], [32, 32]]) {
+  test(`check reads ${expected} files at a time when the transport says ${readConcurrency}, in the order of the changes`, async () => {
+    const names = Array.from({ length: 80 }, (_, i) => `f${i}.txt`);
+    const t = createMemoryTransport({ files: Object.fromEntries(names.map((n) => [`${WEBROOT}/${n}`, 'v1\n'])) });
+    const inFlight = trackReads(t);
+    const items = await run(names.map((n) => change(n, 'v1\n', 'v2\n')), { ...t, readConcurrency });
+    assert.deepEqual(items.map((i) => i.path), names);
+    assert.ok(items.every((i) => i.category === 'upload'));
+    assert.equal(inFlight.max, expected);
+  });
+}
 
 test('aborted signal throws IhadropError aborted', async () => {
   const ac = new AbortController();

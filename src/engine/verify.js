@@ -1,5 +1,5 @@
 import { gitBlobId } from '../hash.js';
-import { CHECK_CONCURRENCY } from './check.js';
+import { readConcurrencyOf } from './check.js';
 import { mapLimit } from './pool.js';
 
 // lstat: what is at the path itself counts, a symlink is never followed.
@@ -30,7 +30,7 @@ export async function verify({ applied, transport, algo, signal, onProgress }) {
   const total = applied.length;
   let done = 0;
   if (total > 0) onProgress?.({ type: 'verify-start', total });
-  const all = await mapLimit(applied, CHECK_CONCURRENCY, async (entry) => {
+  const all = await mapLimit(applied, readConcurrencyOf(transport), async (entry) => {
     const path = entry.item.path;
     let code;
     try {

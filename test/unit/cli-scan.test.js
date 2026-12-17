@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import {
-  chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile,
+  chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -658,12 +658,12 @@ test('audit <env> --scan: an error in the scan part says the audit was saved', a
   const p = await setupProject();
   try {
     const file = await p.answers(SCAN_ANSWERS);
-    // a read-only scans directory: the accepted list reads as missing, saving the scan fails after the audit was saved
+    // the scans directory is a dangling link: the accepted list reads as missing, saving the scan fails after the
+    // audit was saved (also for root, as in CI; a read-only directory would not stop root)
     const scanDir = path.join(p.dataDir, 'scans', 'shop', 'stage');
-    await mkdir(scanDir, { recursive: true });
-    await chmod(scanDir, 0o500);
+    await mkdir(path.dirname(scanDir), { recursive: true });
+    await symlink(path.join(p.dataDir, 'missing', 'dir'), scanDir);
     const r = await run(p, ['audit', 'stage', '--scan', '--answers', file]);
-    await chmod(scanDir, 0o700);
     assert.equal(r.code, 1, r.stderr + r.stdout);
     const audits = await readdir(path.join(p.dataDir, 'audits', 'shop', 'stage'));
     const id = audits[0].replace(/\.json(\.gz)?$/, '');

@@ -4,9 +4,13 @@ import { gitBlobId } from '../hash.js';
 import { remotePathFor } from '../paths.js';
 import { mapLimit } from './pool.js';
 
-// Read-only requests are pipelined over the one SFTP channel. The check only
-// reads, so running it in parallel changes its speed, not its result.
-export const CHECK_CONCURRENCY = 8;
+// The check and the verification only read, so running them in parallel
+// changes their speed, not their result. A transport that can take more reads
+// at a time than this says so in `readConcurrency`.
+const READ_CONCURRENCY = 8;
+
+/** Files read from the server at a time. */
+export const readConcurrencyOf = (transport) => transport.readConcurrency ?? READ_CONCURRENCY;
 
 export function normalizeEol(buf) {
   return Buffer.from(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
@@ -38,16 +42,16 @@ async function eolOnlySide(change, content, algo) {
 }
 
 /**
- * Reads the server state of every change and classifies it (up to
- * `concurrency` files at a time; the result keeps the order of `changes`).
+ * Reads the server state of every change and classifies it (several
+ * files at a time, see readConcurrencyOf; the result keeps the order of `changes`).
  * `server.content` is null for an item classified 'uploaded'.
  * Transport errors other than "not found" propagate: an error must never be
  * mistaken for a missing file.
  *
  * @returns {Promise<object[]>} Items (see Shared Types)
  */
-export async function check({ changes, transport, webroot, algo, signal, onProgress, concurrency = CHECK_CONCURRENCY }) {
-  return mapLimit(changes, concurrency, async (change) => {
+export async function check({ changes, transport, webroot, algo, signal, onProgress }) {
+  return mapLimit(changes, readConcurrencyOf(transport), async (change) => {
     if (signal?.aborted) throw new IhadropError('aborted');
     const remotePath = remotePathFor(webroot, change.path);
     // lstat: a symlink is 'other' (not-a-file drift), never followed.

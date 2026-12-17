@@ -7,6 +7,20 @@ function fsError(code, message) {
   return err;
 }
 
+/** Makes the reads of `transport` take a moment and records the most of them under way at once (`max`). */
+export function trackReads(transport) {
+  const seen = { now: 0, max: 0 };
+  const { read } = transport;
+  transport.read = async (p) => {
+    seen.now += 1;
+    seen.max = Math.max(seen.max, seen.now);
+    await new Promise((resolve) => setImmediate(resolve));
+    seen.now -= 1;
+    return read(p);
+  };
+  return seen;
+}
+
 /**
  * In-memory Transport that behaves like a real server for the contract:
  * missing read -> null, parent directories must exist for write/rename,

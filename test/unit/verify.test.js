@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { verify } from '../../src/engine/verify.js';
 import { gitBlobId } from '../../src/hash.js';
-import { createMemoryTransport } from '../helpers/memory-transport.js';
+import { createMemoryTransport, trackReads } from '../helpers/memory-transport.js';
 
 const ALGO = 'sha1';
 const ROOT = '/var/www/example';
@@ -142,6 +142,19 @@ test('a stop starts no new file, finishes the reads under way and says how far i
   assert.deepEqual(res.results, names.slice(0, 8).map((path) => ({ path, ok: true })));
   assert.deepEqual(events.at(-1), { type: 'verify-end' });
 });
+
+for (const [readConcurrency, expected] of [[undefined, 8], [32, 32]]) {
+  test(`reads ${expected} files at a time when the transport says ${readConcurrency}`, async () => {
+    const names = Array.from({ length: 80 }, (_, i) => `f${i}.txt`);
+    const transport = createMemoryTransport({ files: Object.fromEntries(names.map((n) => [`${ROOT}/${n}`, n])) });
+    const inFlight = trackReads(transport);
+    const res = await verify({
+      applied: names.map((n) => applied(n, 'write', n)), transport: { ...transport, readConcurrency }, algo: ALGO,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(inFlight.max, expected);
+  });
+}
 
 test('a stop after the last file was started leaves a complete verification', async () => {
   const transport = createMemoryTransport({ files: { [`${ROOT}/a.txt`]: 'A' } });

@@ -61,6 +61,10 @@ function fakeSftp(entries, overrides = {}) {
 
 const wrap = (sftp) => wrapSftp({}, sftp, { closed: false });
 
+test('SFTP lets the engine read 32 files at a time', () => {
+  assert.equal(wrap(fakeSftp({})).readConcurrency, 32);
+});
+
 test('lstat does not follow symlinks (type other); stat does', async () => {
   const t = wrap(fakeSftp({ '/w/link': 'link', '/w/f': 'file', '/w/d': 'dir' }));
   assert.deepEqual(await t.lstat('/w/link'), { type: 'other', mode: 0o777, size: 3 });
