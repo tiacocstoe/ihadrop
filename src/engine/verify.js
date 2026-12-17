@@ -15,17 +15,39 @@ async function verifyOne({ item, op }, transport, algo) {
  * Re-reads the server after apply: written files must hash to the target,
  * deleted paths must be gone. Transport errors become `verify-read-failed`.
  *
- * @returns {Promise<{ok: boolean, results: {path: string, ok: boolean, code?: 'content-mismatch'|'still-exists'|'verify-read-failed'}[]}>}
+ * `onProgress` (must not throw) gets `{ type: 'verify-start', total }` once,
+ * `{ type: 'verify', done, total }` after every file and `{ type: 'verify-end' }`;
+ * nothing when `applied` is empty.
+ *
+ * Once `signal` is aborted no further file is checked (the reads under way
+ * are awaited). If files were left out, `ok` is false, `results` has only the
+ * checked ones and `interrupted` says how many that was.
+ *
+ * @returns {Promise<{ok: boolean, results: {path: string, ok: boolean, code?: 'content-mismatch'|'still-exists'|'verify-read-failed'}[],
+ *   interrupted?: {checked: number, total: number}}>}
  */
-export async function verify({ applied, transport, algo }) {
-  const results = await mapLimit(applied, CHECK_CONCURRENCY, async (entry) => {
+export async function verify({ applied, transport, algo, signal, onProgress }) {
+  const total = applied.length;
+  let done = 0;
+  if (total > 0) onProgress?.({ type: 'verify-start', total });
+  const all = await mapLimit(applied, CHECK_CONCURRENCY, async (entry) => {
     const path = entry.item.path;
+    let code;
     try {
-      const code = await verifyOne(entry, transport, algo);
-      return code === null ? { path, ok: true } : { path, ok: false, code };
+      code = await verifyOne(entry, transport, algo);
     } catch {
-      return { path, ok: false, code: 'verify-read-failed' };
+      code = 'verify-read-failed';
     }
-  });
-  return { ok: results.every((r) => r.ok), results };
+    done += 1;
+    onProgress?.({ type: 'verify', done, total });
+    return code === null ? { path, ok: true } : { path, ok: false, code };
+  }, { shouldStop: () => signal?.aborted === true });
+  if (total > 0) onProgress?.({ type: 'verify-end' });
+  const results = all.filter((r) => r !== undefined);
+  const interrupted = results.length < total;
+  return {
+    ok: !interrupted && results.every((r) => r.ok),
+    results,
+    ...(interrupted ? { interrupted: { checked: results.length, total } } : {}),
+  };
 }

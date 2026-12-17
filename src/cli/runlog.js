@@ -90,8 +90,9 @@ function checkEvent(data) {
 }
 
 /**
- * Wraps a UI so that every question and its answer, the check and every
- * write/delete start are logged. The answers themselves are unchanged.
+ * Wraps a UI so that every question and its answer, the check, every
+ * write/delete start and the start of the verification are logged. The
+ * answers themselves are unchanged.
  * @param {object} ui
  * @param {{ write: (event: object) => void }} log
  */
@@ -159,6 +160,7 @@ export function loggingUi(ui, log) {
     },
     async progress(event) {
       if (event.type === 'write' || event.type === 'delete') log.write({ type: 'file', op: event.type, path: event.path });
+      if (event.type === 'verify-start') log.write({ type: 'verify', total: event.total });
       return ui.progress(event);
     },
   };
@@ -181,6 +183,7 @@ export function endEvent(result) {
     concurrentSkipped: (apply?.skipped ?? []).map((a) => a.item.path),
     leftovers: apply?.leftovers ?? [],
     verifyFailed: (result.verify?.results ?? []).filter((r) => !r.ok).map((r) => ({ path: r.path, code: r.code })),
+    ...(result.verify?.interrupted ? { verifyInterrupted: result.verify.interrupted } : {}),
     declined: (result.declined ?? []).map((i) => i.path),
     ...((result.unrestorable ?? []).length > 0 ? { unrestorable: result.unrestorable } : {}),
     ...(result.localError ? { localError: result.localError } : {}),

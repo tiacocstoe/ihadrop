@@ -366,6 +366,13 @@ export async function apply({
   const uiTurn = serial();
   const gated = (fn) => uiTurn(() => (halted() ? STOPPED : fn()));
   const recordTurn = serial();
+  // Numbered when shown, so the numbers go up by one. A file that needs no
+  // change (skipped, gone already) has no line: the last number may be below the total.
+  let shown = 0;
+  const numbered = (event) => {
+    shown += 1;
+    return { ...event, index: shown, total: actions.length };
+  };
   const sharedUi = {
     // "quit" stops the run the moment it is given: a file waiting for its
     // turn right behind this question must not be touched any more.
@@ -374,7 +381,7 @@ export async function apply({
       if (answer !== 'overwrite' && answer !== 'skip') halt('abort');
       return answer;
     }),
-    progress: (event) => gated(() => ui.progress(event)),
+    progress: (event) => gated(() => ui.progress(numbered(event))),
   };
   const recorded = (fn) => (arg) => recordTurn(() => fn(arg));
   const record = { onRefresh: recorded(onRefresh), onTmp: recorded(onTmp), onActionDone: recorded(onActionDone) };

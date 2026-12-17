@@ -132,6 +132,104 @@ test('server without UTF-8 names: non-ASCII paths skipped with reason, the rest 
     assert.deepEqual(shown.items.map((i) => i.path), ['a.txt']);
   }));
 
+test('verification reports its start and progress after the last write', () =>
+  withEnv(async ({ repo, dataDir }) => {
+    await mergeSetup(repo);
+    const transport = createMemoryTransport({ files: { [at('a.txt')]: 'a1\n', [at('del.txt')]: 'gone\n' } });
+    const ui = createScriptedUi({ confirmDeletes: true, word: 'stage' });
+    const res = await deploy({ repo, dataDir, spy: spyConnect(transport), ui });
+    assert.equal(res.status, 'done');
+    const types = ui.calls.filter(([n]) => n === 'progress').map(([, e]) => e.type).filter((x) => x !== 'check');
+    assert.deepEqual(types.slice(0, 3).sort(), ['delete', 'write', 'write']);
+    assert.deepEqual(types.slice(3), ['verify-start', 'verify', 'verify', 'verify', 'verify-end']);
+  }));
+
+/** A UI that "presses Ctrl+C" at the first progress event of the given type. */
+function interruptAt(type, ac) {
+  const ui = createScriptedUi({ confirmDeletes: true, word: 'stage' });
+  const { progress } = ui;
+  ui.progress = async (event) => {
+    if (event.type === type) ac.abort();
+    return progress(event);
+  };
+  return ui;
+}
+
+test('Ctrl+C during the verification: aborted, the files are in place, the record says what was not checked', () =>
+  withEnv(async ({ repo, dataDir }) => {
+    await mergeSetup(repo);
+    const transport = createMemoryTransport({ files: { [at('a.txt')]: 'a1\n', [at('del.txt')]: 'gone\n' } });
+    const ac = new AbortController();
+    const res = await deploy({
+      repo, dataDir, spy: spyConnect(transport), ui: interruptAt('verify-start', ac), signal: ac.signal,
+    });
+    assert.equal(res.status, 'aborted');
+    assert.equal(res.reason, 'verify-interrupted');
+    assert.equal(res.apply.applied.length, 3);
+    assert.deepEqual(res.apply.notAttempted, []);
+    assert.deepEqual(res.verify.interrupted, { checked: 0, total: 3 });
+    assert.equal(transport.files.get(at('a.txt')).toString(), 'a2\n');
+
+    const { manifest } = await loadBackup({ dataDir, project: 'shop', ref: res.backupId });
+    assert.equal(manifest.status, 'aborted');
+    assert.deepEqual(manifest.verify, { ok: false, failed: 0, interrupted: { checked: 0, total: 3 } });
+    assert.ok(manifest.items.every((i) => i.result === 'ok' && i.verify === undefined));
+
+    for (const lang of ['en', 'pl']) {
+      const t = createT(lang);
+      const text = renderResult(res, t, { envName: 'stage' });
+      assert.ok(text.startsWith(t('report.aborted.verify-interrupted')), text);
+      assert.ok(text.includes(t('report.verify.interrupted', { checked: 0, total: 3 })), text);
+      assert.ok(text.includes(t('report.backup', { id: res.backupId, ref: `stage/${res.backupId}` })), text);
+      assert.ok(!text.includes(t('report.changed', { count: 3 })), 'nothing is "possibly" changed');
+    }
+  }));
+
+test('Ctrl+C during the verification does not hide a file that failed it', () =>
+  withEnv(async ({ repo, dataDir }) => {
+    const files = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'x\n']));
+    await repo.commit({ 'base.txt': 'b\n' }, 'base');
+    const c2 = await repo.commit(files, 'add');
+    await repo.push('main');
+    const transport = createMemoryTransport({ dirs: [WEBROOT] });
+    const ac = new AbortController();
+    const ui = interruptAt('verify', ac);
+    const { progress } = ui;
+    ui.progress = async (event) => {
+      if (event.type === 'verify-start') transport.files.set(at('f00.txt'), Buffer.from('changed meanwhile'));
+      return progress(event);
+    };
+    const res = await deploy({ repo, dataDir, spy: spyConnect(transport), ui, rangeArg: c2, signal: ac.signal });
+    assert.equal(res.status, 'failed');
+    assert.deepEqual(res.verify.interrupted, { checked: 8, total: 12 });
+    const text = renderResult(res, createT('en'), { envName: 'stage' });
+    assert.ok(text.includes(createT('en')('report.verify.content-mismatch', { path: 'f00.txt' })), text);
+    assert.ok(text.includes(createT('en')('report.verify.interrupted', { checked: 8, total: 12 })), text);
+  }));
+
+for (const [how, fail] of [
+  ['rejects', async () => { throw new Error('renderer broke'); }],
+  ['throws synchronously', () => { throw new Error('renderer broke'); }],
+]) {
+  test(`a progress renderer that ${how} does not change the result of the check or the verification`, () =>
+    withEnv(async ({ repo, dataDir }) => {
+      await mergeSetup(repo);
+      const transport = createMemoryTransport({ files: { [at('a.txt')]: 'a1\n', [at('del.txt')]: 'gone\n' } });
+      const ui = createScriptedUi({ confirmDeletes: true, word: 'stage' });
+      const failed = new Set();
+      ui.progress = (event) => {
+        if (event.type === 'write' || event.type === 'delete') return Promise.resolve();
+        failed.add(event.type);
+        return fail();
+      };
+      const res = await deploy({ repo, dataDir, spy: spyConnect(transport), ui });
+      assert.deepEqual([...failed], ['check', 'verify-start', 'verify', 'verify-end']);
+      assert.equal(res.status, 'done');
+      assert.equal(res.verify.ok, true);
+      assert.equal(res.verify.results.length, 3);
+    }));
+}
+
 test('happy path: merge range uploads, deletes, writes backup manifest and log', () =>
   withEnv(async ({ repo, dataDir }) => {
     const { m1, merge } = await mergeSetup(repo);
@@ -779,6 +877,9 @@ test('abort during apply leaves unreached items pending in manifest', () =>
     assert.equal(res.status, 'aborted');
     assert.equal(res.apply.aborted, true);
     assert.deepEqual(res.apply.notAttempted, ['b.txt']);
+    // what was changed before the Ctrl+C is still verified
+    assert.deepEqual(res.verify, { ok: true, results: [{ path: 'a.txt', ok: true }] });
+    assert.equal(res.reason, 'signal');
     const backup = await loadBackup({ dataDir, project: 'shop', ref: res.backupId });
     assert.equal(backup.manifest.status, 'aborted');
     const byPath = Object.fromEntries(backup.manifest.items.map((i) => [i.path, i]));

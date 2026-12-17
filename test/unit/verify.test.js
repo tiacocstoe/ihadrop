@@ -91,7 +91,64 @@ test('transport errors become verify-read-failed and never throw', async () => {
   ]);
 });
 
-test('nothing applied is ok', async () => {
-  const res = await verify({ applied: [], transport: createMemoryTransport(), algo: ALGO });
+test('nothing applied is ok and reports no progress', async () => {
+  const events = [];
+  const res = await verify({
+    applied: [], transport: createMemoryTransport(), algo: ALGO, onProgress: (e) => events.push(e),
+  });
   assert.deepEqual(res, { ok: true, results: [] });
+  assert.deepEqual(events, []);
+});
+
+test('progress: the start, then a count after every write and delete, also one that could not be read', async () => {
+  const transport = createMemoryTransport({
+    files: { [`${ROOT}/a.txt`]: 'A', [`${ROOT}/b.txt`]: 'B' },
+    readErrors: { [`${ROOT}/b.txt`]: 'EIO' },
+  });
+  const events = [];
+  const res = await verify({
+    applied: [applied('a.txt', 'write', 'A'), applied('b.txt', 'write', 'B'), applied('gone.txt', 'delete', null)],
+    transport,
+    algo: ALGO,
+    onProgress: (e) => events.push(e),
+  });
+  assert.deepEqual(res.results.map((r) => r.ok), [true, false, true]);
+  assert.deepEqual(events, [
+    { type: 'verify-start', total: 3 },
+    { type: 'verify', done: 1, total: 3 },
+    { type: 'verify', done: 2, total: 3 },
+    { type: 'verify', done: 3, total: 3 },
+    { type: 'verify-end' },
+  ]);
+});
+
+test('a stop starts no new file, finishes the reads under way and says how far it got', async () => {
+  const names = Array.from({ length: 20 }, (_, i) => `f${i}.txt`);
+  const transport = createMemoryTransport({ files: Object.fromEntries(names.map((n) => [`${ROOT}/${n}`, n])) });
+  const ac = new AbortController();
+  const events = [];
+  const res = await verify({
+    applied: names.map((n) => applied(n, 'write', n)),
+    transport,
+    algo: ALGO,
+    signal: ac.signal,
+    onProgress: (e) => {
+      events.push(e);
+      if (e.type === 'verify') ac.abort();
+    },
+  });
+  assert.equal(res.ok, false, 'not fully verified is not ok');
+  assert.deepEqual(res.interrupted, { checked: 8, total: 20 });
+  assert.deepEqual(res.results, names.slice(0, 8).map((path) => ({ path, ok: true })));
+  assert.deepEqual(events.at(-1), { type: 'verify-end' });
+});
+
+test('a stop after the last file was started leaves a complete verification', async () => {
+  const transport = createMemoryTransport({ files: { [`${ROOT}/a.txt`]: 'A' } });
+  const ac = new AbortController();
+  const res = await verify({
+    applied: [applied('a.txt', 'write', 'A')], transport, algo: ALGO, signal: ac.signal,
+    onProgress: (e) => (e.type === 'verify' ? ac.abort() : undefined),
+  });
+  assert.deepEqual(res, { ok: true, results: [{ path: 'a.txt', ok: true }] });
 });

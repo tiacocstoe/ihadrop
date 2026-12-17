@@ -141,6 +141,12 @@ export default {
   'prompt.progress.check': 'sprawdzam {path}',
   'prompt.progress.write': 'wgrywam {path}',
   'prompt.progress.delete': 'usuwam {path}',
+  'prompt.progress.verify-start': 'Zmienione na serwerze: {total}. Weryfikuję te pliki na serwerze...',
+  'prompt.progress.verify': 'weryfikuję {done}/{total}',
+  'log.verify': 'Początek weryfikacji na serwerze, plików: {total}',
+  'log.end.verify-interrupted': 'Koniec: pliki są na serwerze, weryfikacja przerwana',
+  'report.aborted.verify-interrupted': 'PRZERWANO w trakcie weryfikacji. Wgrywanie było zakończone: pliki są na serwerze, niedokończone jest tylko ich sprawdzenie.',
+  'report.verify.interrupted': 'Zweryfikowano przed przerwaniem: {checked} z {total} plików.',
 
   'report.target': 'Cel: {username}@{host}:{port} {webroot} ({env})',
   'report.rollback-of': 'Rollback wdrożenia {id}',

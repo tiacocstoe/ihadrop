@@ -73,7 +73,18 @@ test('writes via temp file and rename, preserving existing mode', async () => {
   assert.equal(res.applied[0].op, 'write');
   assert.deepEqual(
     ui.calls.filter(([n]) => n === 'progress').map(([, a]) => a),
-    [{ type: 'write', path: 'a.txt' }],
+    [{ type: 'write', path: 'a.txt', index: 1, total: 1 }],
+  );
+});
+
+test('progress events are numbered in the order they are shown, also with parallel uploads', async () => {
+  const names = ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'e.txt'];
+  const transport = createMemoryTransport({ dirs: [ROOT] });
+  const ui = createScriptedUi();
+  await run(names.map((path) => write(item({ path, target: path }))), { transport, ui, concurrency: 4 });
+  assert.deepEqual(
+    ui.calls.filter(([n]) => n === 'progress').map(([, a]) => [a.index, a.total]),
+    [[1, 5], [2, 5], [3, 5], [4, 5], [5, 5]],
   );
 });
 
@@ -531,7 +542,7 @@ test('delete removes the file and reports progress', async () => {
   assert.equal(res.applied[0].backupFile, 'originals/gone.txt');
   assert.deepEqual(
     ui.calls.filter(([n]) => n === 'progress').map(([, a]) => a),
-    [{ type: 'delete', path: 'gone.txt' }],
+    [{ type: 'delete', path: 'gone.txt', index: 1, total: 1 }],
   );
 });
 

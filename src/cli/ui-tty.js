@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { StringDecoder } from 'node:string_decoder';
-import { confirmLines, painter, renderCheck, renderError } from './render.js';
+import { confirmLines, painter, progressLine, renderCheck, renderError } from './render.js';
 import { auditScriptLines } from './render-audit.js';
 import { formatSize } from './render-prune.js';
 import { fetchPathsLines, renderScan } from './render-scan.js';
@@ -479,16 +479,21 @@ export function createTtyUi({
     },
 
     async progress(event) {
-      if (event.type === 'check') {
-        const text = t('prompt.progress.check', { path: event.path });
+      if (event.type === 'verify-end') {
+        // The report that follows does not go through this UI: the counter is
+        // erased here, or the report would start on its line.
+        write('');
+        return;
+      }
+      if (event.type === 'check' || event.type === 'verify') {
+        const text = t(`prompt.progress.${event.type}`, event);
         const width = Math.max(10, (output.columns || 80) - 1);
         write(`\r${text.length > width ? `${text.slice(0, width - 3)}...` : text}`);
         statusShown = true;
         return;
       }
-      if (event.type === 'write' || event.type === 'delete') {
-        line(`  ${t(`prompt.progress.${event.type}`, { path: event.path })}`);
-      }
+      const text = progressLine(event, t);
+      if (text !== null) line(text);
     },
 
     // Configuration wizard. '' is returned as typed: the flow decides what Enter means.

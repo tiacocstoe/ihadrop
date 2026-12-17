@@ -1,4 +1,4 @@
-import { confirmLines, renderCheck } from './render.js';
+import { confirmLines, progressLine, renderCheck } from './render.js';
 import { auditScriptLines } from './render-audit.js';
 import { safeT } from './sanitize.js';
 
@@ -68,9 +68,8 @@ export function createAnswersUi(answers, { output, t: rawT }) {
       return answer === 'overwrite' || answer === 'skip' ? answer : 'abort';
     },
     async progress(event) {
-      if (event.type === 'write' || event.type === 'delete') {
-        output.write(`  ${t(`prompt.progress.${event.type}`, { path: event.path })}\n`);
-      }
+      const text = progressLine(event, t);
+      if (text !== null) output.write(`${text}\n`);
     },
     interrupt() {},
   };

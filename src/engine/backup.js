@@ -133,7 +133,11 @@ function mergeJournal(manifest, journal) {
         for (const p of line.leftovers) if (typeof p === 'string' && !leftovers.includes(p)) leftovers.push(p);
       }
     } else if (line.type === 'verify') {
-      verify = { ok: line.ok === true, failed: Number.isInteger(line.failed) ? line.failed : 0 };
+      verify = {
+        ok: line.ok === true,
+        failed: Number.isInteger(line.failed) ? line.failed : 0,
+        ...(line.interrupted !== undefined ? { interrupted: line.interrupted } : {}),
+      };
       for (const r of Array.isArray(line.results) ? line.results : []) {
         if (r && typeof r.path === 'string' && byPath.has(r.path)) byPath.get(r.path).verify = r.ok === true ? 'ok' : r.code;
       }

@@ -198,6 +198,15 @@ test('answers UI prints the check and progress', async () => {
   assert.ok(out.text.includes(t('category.upload')));
 });
 
+test('answers UI numbers the writes and prints the start of the verification, not a line per verified file', async () => {
+  const out = sink();
+  const ui = createAnswersUi({}, { output: out, t });
+  await ui.progress({ type: 'write', path: 'a.php', index: 1, total: 1 });
+  await ui.progress({ type: 'verify-start', total: 1 });
+  await ui.progress({ type: 'verify', done: 1, total: 1 });
+  assert.equal(out.text, `  [1/1] ${t('prompt.progress.write', { path: 'a.php' })}\n${t('prompt.progress.verify-start', { total: 1 })}\n`);
+});
+
 test('minor 1: answers UI progress escapes control characters in paths', async () => {
   const out = sink();
   const ui = createAnswersUi({}, { output: out, t });

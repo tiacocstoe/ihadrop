@@ -440,6 +440,23 @@ test('showCheck marks drift and progress prints writes', async () => {
   assert.ok(term.text.includes(t('prompt.progress.write', { path: 'a.php' })));
 });
 
+test('progress: numbered writes, the start of the verification, a counter that erases itself at the end', async () => {
+  const term = fakeTerminal([]);
+  const tty = ui(term);
+  await tty.progress({ type: 'write', path: 'a.php', index: 1, total: 2 });
+  await tty.progress({ type: 'delete', path: 'b.php', index: 2, total: 2 });
+  await tty.progress({ type: 'verify-start', total: 2 });
+  await tty.progress({ type: 'verify', done: 1, total: 2 });
+  assert.ok(term.text.includes(`  [1/2] ${t('prompt.progress.write', { path: 'a.php' })}\n`), JSON.stringify(term.text));
+  assert.ok(term.text.includes(`  [2/2] ${t('prompt.progress.delete', { path: 'b.php' })}\n`), JSON.stringify(term.text));
+  assert.ok(term.text.includes(`${t('prompt.progress.verify-start', { total: 2 })}\n`), JSON.stringify(term.text));
+  assert.ok(term.text.endsWith(`\r${t('prompt.progress.verify', { done: 1, total: 2 })}`), JSON.stringify(term.text));
+  // the report is written straight to the output: no counter may be left on its line
+  // (also when the verification was interrupted before the last file)
+  await tty.progress({ type: 'verify-end' });
+  assert.ok(term.text.endsWith('\r\u001b[2K'), JSON.stringify(term.text));
+});
+
 test('N3: a failing diff shows the git error detail, not just its code', async () => {
   const term = fakeTerminal(['d\r', 's\r']);
   const diff = async () => {

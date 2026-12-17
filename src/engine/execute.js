@@ -38,6 +38,11 @@ function manifestItems(items, actions, outcome) {
   });
 }
 
+/** The verification as recorded in the manifest and the journal (without the per-file results). */
+function verifySummary({ ok, results, interrupted }) {
+  return { ok, failed: results.filter((r) => !r.ok).length, ...(interrupted ? { interrupted } : {}) };
+}
+
 /**
  * Opens the connection. Ctrl+C while it is being opened (the transport then
  * rejects with `aborted`, or with whatever the cancelled prompt led to) is
@@ -161,6 +166,15 @@ export async function executePlan({
   // Where the changes go, shown before every decision (I7).
   const target = { username: env.username, host: env.host, port: env.port, webroot: env.webroot, env: env.name };
 
+  // Progress is cosmetic: a failing renderer must not break the check or the verification.
+  const onProgress = async (event) => {
+    try {
+      await ui.progress(event);
+    } catch {
+      // not shown
+    }
+  };
+
   const st = await transport.stat(env.webroot);
   if (st === null || st.type !== 'dir') throw new IhadropError('webroot-missing', { webroot: env.webroot });
 
@@ -171,8 +185,7 @@ export async function executePlan({
       webroot: env.webroot,
       algo,
       signal,
-      // Progress is cosmetic: a failing renderer must not break the check.
-      onProgress: (e) => Promise.resolve(ui.progress(e)).catch(() => {}),
+      onProgress,
     });
   } catch (err) {
     if (err instanceof IhadropError && err.code === 'aborted') {
@@ -222,7 +235,7 @@ export async function executePlan({
     status,
     ...(unrestorable.length > 0 ? { unrestorable } : {}),
     ...((applyResult?.leftovers.length ?? 0) > 0 ? { leftovers: applyResult.leftovers } : {}),
-    ...(verifyResult ? { verify: { ok: verifyResult.ok, failed: verifyResult.results.filter((r) => !r.ok).length } } : {}),
+    ...(verifyResult ? { verify: verifySummary(verifyResult) } : {}),
     items: manifestItems(result.items, actions, outcome),
   });
 
@@ -287,7 +300,11 @@ export async function executePlan({
       actions, transport, backup, ui, algo, signal, backupFiles, onActionDone, onRefresh, onTmp,
       ...(applyConcurrency !== undefined ? { concurrency: applyConcurrency } : {}),
     });
-    verifyResult = await verify({ applied: applyResult.applied, transport, algo });
+    // Ctrl+C during the upload stops the upload: what was changed by then is
+    // still verified. Only a Ctrl+C given from here on stops the verification.
+    verifyResult = await verify({
+      applied: applyResult.applied, transport, algo, onProgress, ...(signal?.aborted ? {} : { signal }),
+    });
   } catch (err) {
     // Unexpected failure mid-run: record what is known, best effort, then rethrow.
     const finishedAt = now().toISOString();
@@ -303,18 +320,18 @@ export async function executePlan({
     if (o) o.verify = r.ok ? 'ok' : r.code;
   }
 
-  const failed = applyResult.errors.length > 0 || applyResult.leftovers.length > 0 || !verifyResult.ok
+  // A verification that was only cut short is an abort, not a failure.
+  const verifyInterrupted = verifyResult.interrupted !== undefined;
+  const failed = applyResult.errors.length > 0 || applyResult.leftovers.length > 0 || verifyResult.results.some((r) => !r.ok)
     || applyResult.manifestFailed === true || applyResult.linkDown === true;
   // Files a rollback could not restore make it incomplete; an abort stays an abort.
   const incomplete = unrestorable.length > 0;
-  const status = failed ? 'failed' : applyResult.aborted ? 'aborted' : incomplete ? 'failed' : 'done';
+  const status = failed ? 'failed' : applyResult.aborted || verifyInterrupted ? 'aborted' : incomplete ? 'failed' : 'done';
   const finishedAt = now().toISOString();
   // The server has been changed already: a local recording failure must not
   // hide the outcome. It is reported next to it instead.
   const recordErrors = [];
-  const verifyLine = {
-    type: 'verify', ok: verifyResult.ok, failed: verifyResult.results.filter((r) => !r.ok).length, results: verifyResult.results,
-  };
+  const verifyLine = { type: 'verify', ...verifySummary(verifyResult), results: verifyResult.results };
   // The final manifest below carries the same data; this line only helps if that write fails.
   await bestEffort([], 'journal', () => backup.appendJournal(verifyLine));
   await bestEffort(recordErrors, 'manifest', () => backup.writeManifest(manifest(status, finishedAt, applyResult, verifyResult)));
@@ -323,7 +340,8 @@ export async function executePlan({
 
   result.status = status;
   // apply aborts on the signal or on an "abort" answer to a concurrent change.
-  if (status === 'aborted') result.reason = signal?.aborted ? 'signal' : 'user';
+  // 'verify-interrupted': the upload was complete, only the verification was stopped.
+  if (status === 'aborted') result.reason = !applyResult.aborted ? 'verify-interrupted' : signal?.aborted ? 'signal' : 'user';
   if (status === 'failed' && !failed) result.reason = 'unrestorable';
   if (applyResult.linkDown === true) result.reason = 'link-down';
   // apply stopped because the record could not be written (it may be stale).

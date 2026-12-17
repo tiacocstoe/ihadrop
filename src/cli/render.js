@@ -151,6 +151,18 @@ export function targetLine(target, t) {
 }
 
 /**
+ * The line of a progress event that stays on the screen (a write or delete
+ * with its number, the start of the verification); null for the others.
+ * `t` must be a safeT translator.
+ */
+export function progressLine(event, t) {
+  if (event.type === 'verify-start') return t('prompt.progress.verify-start', { total: event.total });
+  if (event.type !== 'write' && event.type !== 'delete') return null;
+  const number = event.total === undefined ? '' : `[${event.index}/${event.total}] `;
+  return `  ${number}${t(`prompt.progress.${event.type}`, { path: event.path })}`;
+}
+
+/**
  * Lines shown right before the confirm word: the target and the plan (with
  * the number of files a rollback cannot restore). Already translated and sanitized.
  * @param {{ plan: object, target?: object }} p
@@ -214,6 +226,7 @@ function statusLine(result, t, paint) {
       if (unrestorable.length > 0) return t('report.nothing.restored-none');
       return t('report.nothing.no-changes');
     case 'aborted':
+      if (result.reason === 'verify-interrupted') return paint(['bold', 'yellow'], t('report.aborted.verify-interrupted'));
       if (result.apply) return paint(['bold', 'red'], t('report.aborted.partial'));
       return t(`report.aborted.${result.reason ?? 'user'}`);
     case 'done': {
@@ -256,8 +269,11 @@ export function renderResult(result, rawT, { envName, url, color = false } = {})
         delete: apply.applied.filter((a) => a.op === 'delete').length,
       }));
       // The status line points at "the files below": list them, op + path.
-      const changed = changedLines(result, t, paint);
-      section(lines, t('report.changed', { count: changed.length }), changed);
+      // Not after a complete upload: as in a done run, the counts are enough.
+      if (result.reason !== 'verify-interrupted') {
+        const changed = changedLines(result, t, paint);
+        section(lines, t('report.changed', { count: changed.length }), changed);
+      }
     }
     const notAttempted = apply.notAttempted ?? [];
     section(lines, t('report.not-attempted', { count: notAttempted.length }), notAttempted.map(visibleLine));
@@ -268,6 +284,7 @@ export function renderResult(result, rawT, { envName, url, color = false } = {})
     section(lines, paint(['bold', 'red'], t('report.leftovers', { count: apply.leftovers.length })),
       apply.leftovers.map((p) => paint(['bold', 'red'], visibleLine(p))));
   }
+  if (result.verify?.interrupted) lines.push(paint('yellow', t('report.verify.interrupted', result.verify.interrupted)));
   const failedChecks = (result.verify?.results ?? []).filter((r) => !r.ok);
   section(lines, paint(['bold', 'red'], t('report.verify.failed', { count: failedChecks.length })),
     failedChecks.map((r) => paint('red', t(`report.verify.${r.code}`, { path: r.path }))));
@@ -437,6 +454,9 @@ export function renderRunLog(events, rawT, { id } = {}) {
         line(e, t(e.op === 'delete' ? 'prompt.progress.delete' : 'prompt.progress.write', { path: String(e.path) })
           + (notAttempted.has(e.path) ? ` ${t('log.file.not-attempted')}` : ''));
         break;
+      case 'verify':
+        line(e, t('log.verify', { total: Number(e.total) || 0 }));
+        break;
       case 'end': {
         ended = true;
         if (kind === 'fetch') {
@@ -447,13 +467,20 @@ export function renderRunLog(events, rawT, { id } = {}) {
           auditEndLines(e, t, line, lines, kind);
           break;
         }
-        line(e, t(`log.end.${['done', 'nothing', 'aborted', 'failed'].includes(e.status) ? e.status : 'failed'}`,
-          { reason: e.reason ? ` (${String(e.reason)})` : '' }));
+        // The upload was complete, only its verification was stopped.
+        const onlyVerify = e.status === 'aborted' && e.reason === 'verify-interrupted';
+        line(e, onlyVerify ? t('log.end.verify-interrupted')
+          : t(`log.end.${['done', 'nothing', 'aborted', 'failed'].includes(e.status) ? e.status : 'failed'}`,
+            { reason: e.reason ? ` (${String(e.reason)})` : '' }));
+        const vi = e.verifyInterrupted;
+        if (vi !== null && typeof vi === 'object') {
+          lines.push(`                     ${t('report.verify.interrupted', { checked: Number(vi.checked) || 0, total: Number(vi.total) || 0 })}`);
+        }
         const applied = withPath(e.applied);
         const eolApplied = applied.filter((a) => a.eolOnly === true).length;
         if (eolApplied > 0) lines.push(`                     ${t('report.eol-applied', { count: eolApplied })}`);
         // After a clean run every listed file was changed; "possibly" only fits a failed or stopped one.
-        sub(t(e.status === 'done' ? 'log.changed.done' : 'report.changed', { count: applied.length }),
+        sub(t(e.status === 'done' || onlyVerify ? 'log.changed.done' : 'report.changed', { count: applied.length }),
           applied.map((a) => t(a.op === 'delete' ? 'report.changed.delete' : 'report.changed.write', { path: a.path })
             + (a.eolOnly === true ? ` (${t('report.drift.eol-hint')})` : '')));
         const errors = withPath(e.errors);

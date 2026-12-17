@@ -138,6 +138,39 @@ test('loggingUi: every question and answer is logged, answers pass through, secr
   assert.equal(events[7].answer, 'skip');
 });
 
+test('the start of the verification is logged once, not every file, and rendered also in an unfinished log', async () => {
+  const events = [];
+  const scripted = createScriptedUi({});
+  const ui = loggingUi(scripted, { write: (e) => events.push(e) });
+  await ui.progress({ type: 'verify-start', total: 2 });
+  await ui.progress({ type: 'verify', done: 1, total: 2 });
+  await ui.progress({ type: 'verify', done: 2, total: 2 });
+  assert.deepEqual(events, [{ type: 'verify', total: 2 }]);
+  assert.equal(scripted.calls.length, 3); // all of them still reach the screen
+
+  const at = NOW.toISOString();
+  for (const t of [en, pl]) {
+    const text = renderRunLog([{ at, type: 'file', op: 'write', path: 'a.php' }, { at, ...events[0] }], t);
+    assert.ok(text.includes(t('log.verify', { total: 2 })), text);
+    assert.ok(text.indexOf(t('log.verify', { total: 2 })) < text.indexOf(t('log.unfinished')), text);
+  }
+});
+
+test('an interrupted verification: the end event keeps how far it got, the log says the files are in place', () => {
+  const end = endEvent({
+    status: 'aborted', reason: 'verify-interrupted', declined: [],
+    apply: { applied: [{ op: 'write', item: { path: 'a.php' } }], errors: [], notAttempted: [], skipped: [], leftovers: [] },
+    verify: { ok: false, results: [], interrupted: { checked: 0, total: 1 } },
+  });
+  assert.deepEqual(end.verifyInterrupted, { checked: 0, total: 1 });
+  for (const t of [en, pl]) {
+    const text = renderRunLog([{ at: NOW.toISOString(), ...end }], t);
+    assert.ok(text.includes(t('log.end.verify-interrupted')), text);
+    assert.ok(text.includes(t('report.verify.interrupted', { checked: 0, total: 1 })), text);
+    assert.ok(text.includes(t('log.changed.done', { count: 1 })), text);
+  }
+});
+
 test('loggingUi logs transport notices and still shows them; the log renders them', async () => {
   const events = [];
   const shown = [];
@@ -379,7 +412,7 @@ test('CLI: a deploy writes its log, the report names it, ihadrop log lists and s
     assert.ok(res.stdout.includes(en('report.log', { id })), res.stdout);
     const raw = await readFile(path.join(logsDir(p.dataDir, 'shop'), file), 'utf8');
     const types = raw.trim().split('\n').map((l) => JSON.parse(l).type);
-    assert.deepEqual(types, ['start', 'check', 'answer', 'file', 'end']);
+    assert.deepEqual(types, ['start', 'check', 'answer', 'file', 'verify', 'end']);
     // the range's commits are shown at the check and kept in the log
     const check = JSON.parse(raw.trim().split('\n')[1]);
     assert.deepEqual(check.commits.list.map((c) => c.subject), ['merge feat', 'change']);

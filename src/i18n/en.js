@@ -143,6 +143,12 @@ export default {
   'prompt.progress.check': 'checking {path}',
   'prompt.progress.write': 'writing {path}',
   'prompt.progress.delete': 'deleting {path}',
+  'prompt.progress.verify-start': 'Changed on the server: {total}. Verifying these files on the server...',
+  'prompt.progress.verify': 'verifying {done}/{total}',
+  'log.verify': 'Verification on the server started, files: {total}',
+  'log.end.verify-interrupted': 'End: the files are in place on the server, the verification was interrupted',
+  'report.aborted.verify-interrupted': 'INTERRUPTED during the verification. The upload was complete: the files are in place on the server, only checking them was not finished.',
+  'report.verify.interrupted': 'Verified before the interruption: {checked} of {total} files.',
 
   'report.target': 'Target: {username}@{host}:{port} {webroot} ({env})',
   'report.rollback-of': 'Rollback of {id}',
